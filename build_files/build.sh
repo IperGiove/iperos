@@ -352,6 +352,21 @@ cat > /usr/lib/sysusers.d/nordvpn.conf << 'EOF'
 g     nordvpn -
 EOF
 
+# Tor: anonymizing proxy network. The RPM creates a "toranon" user/group in
+# /etc/passwd and /etc/group via scriptlets; on bootc /etc is machine-local
+# state that is not stable across updates, so the user/group is declared to
+# systemd-sysusers instead (same approach used for nordvpn above).
+# torsocks: transparently proxy any application through Tor ("torsocks curl …").
+dnf -y install tor torsocks
+
+cat > /usr/lib/sysusers.d/tor.conf << 'EOF'
+#Type Name      ID   GECOS         Home      Shell
+u     toranon   -    "Tor daemon"  /var/lib/tor  /sbin/nologin
+g     toranon   -
+EOF
+
+systemctl enable tor.service
+
 # Antares SQL, MongoDB Compass, UltiMaker Cura and Android Studio only exist
 # as Flatpak (Android Studio isn't in the Fedora repos either).
 # Flatpaks are installed into /var/lib/flatpak, which is machine-local state
