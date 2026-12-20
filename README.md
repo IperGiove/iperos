@@ -150,6 +150,33 @@ just unpin <index>    # release it (e.g. before pinning a newer "stable")
 
 A pinned deployment shows up as a normal extra entry in the GRUB menu and is never auto-removed, no matter how many `bootc upgrade`/`bootc rollback` cycles happen afterwards. It does take up extra disk space for as long as it stays pinned (a whole extra deployment's worth of unique layers), so move the pin forward once in a while instead of leaving it forever.
 
+## Docker
+
+The image has Docker (`docker`, `docker compose`, `docker buildx`) next to podman. The two are independent: separate images, containers and networks. `podman`, `distrobox` and `toolbox` work as before.
+
+### Once per machine
+
+```bash
+sudo usermod -aG docker $USER                    # then log out and back in
+nordvpn allowlist add subnet 172.16.0.0/12       # only if NordVPN is used on this machine
+docker run --rm hello-world                      # check
+```
+
+- The `docker` group is **equivalent to root**: anyone in it can mount `/` in a container. That's why the image adds nobody to it. Skip the first command and use `sudo docker` if you'd rather not.
+- While connected, NordVPN's firewall drops everything that isn't going through the tunnel, including traffic from the laptop to its own containers: without the allowlist entry, `curl localhost:8080` on a published port hangs. Containers reach the internet through the VPN either way.
+
+### Things to know
+
+- **dockerd starts on demand.** Only `docker.socket` is enabled, so the daemon starts with the first `docker` command and stays up until shutdown. Containers with `restart: always` / `unless-stopped` therefore don't come back at boot by themselves, only after that first command. To have them start at boot: `sudo systemctl enable docker.service`.
+- **Published ports are open to the network, whatever firewalld says.** `-p 8080:80` is reachable from the whole LAN, unlike with rootless podman (and with the VPN connected too, once the allowlist entry is there). Use `-p 127.0.0.1:8080:80` when only this machine needs it.
+- **Bind mounts need `:z` or `:Z`** (SELinux is enforcing), as with podman: `-v ./data:/data:z`.
+- **GPU**: `docker run --device nvidia.com/gpu=all ...`, using the CDI specification the base image generates at boot.
+- **Settings** are in `/etc/docker/daemon.json`; [build.sh](./build_files/build.sh) explains why each one is there.
+
+### Going back
+
+`just rollback` boots the previous deployment, without Docker. Images and containers stay on disk, in `/var/lib/docker` and `/var/lib/containerd`, and are there again if you return to the newer image; delete the two directories to free the space.
+
 # Repository Contents
 
 ## Containerfile

@@ -367,6 +367,53 @@ EOF
 
 systemctl enable tor.service
 
+# Docker, next to podman: for the tools that only speak to a Docker daemon
+# (docker compose, "docker buildx build --ssh default", dev containers).
+# From Fedora's own repos, which follow upstream within days, so there's no
+# docker-ce repo to add. moby-engine pulls in containerd and runc; podman
+# keeps crun and its own storage and networks, so neither sees the other's
+# images. docker-cli conflicts with podman-docker (both own /usr/bin/docker):
+# if a future base ships the latter, it has to be removed first.
+# moby-engine-rootless-extras excluded: a weak dependency that brings 31 MB of
+# rootlesskit for a daemon mode that isn't used (rootless is podman's job).
+dnf -y install moby-engine docker-cli docker-buildx docker-compose --exclude=moby-engine-rootless-extras
+
+# The "docker" group needs no sysusers file written by hand, unlike nordvpn
+# and tor above: moby-engine ships its own (sysusers.d/moby-engine.conf). On an
+# already installed machine systemd-sysusers creates the group on the first
+# boot after the update, before docker.socket (SocketGroup=docker) needs it.
+# Nobody is added to it here: being in that group is equivalent to being root,
+# so it's left to the owner of each machine (see README).
+
+# Both settings come from failures reproduced in a VM running this image (the
+# second with NordVPN's published nftables rules, not with a live tunnel):
+#   ip-forward-no-drop  when dockerd is the one that turns on ip_forward, it
+#     also sets the iptables FORWARD policy to DROP, and rootful podman
+#     containers lose the network from then on. firewalld already rejects
+#     forwarding between zones, so nothing is opened by not doing it.
+#   mtu / default-network-opts  NordVPN's tunnel (nordlynx) has an MTU of 1420,
+#     Docker's bridges default to 1500, and NordVPN's firewall drops the ICMP
+#     "fragmentation needed" that would let a container find out: with the VPN
+#     connected, uploads from a container hang. "mtu" only covers the default
+#     bridge (also used by buildx), the other one the networks compose creates.
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json << 'EOF'
+{
+  "ip-forward-no-drop": true,
+  "mtu": 1420,
+  "default-network-opts": {
+    "bridge": { "com.docker.network.driver.mtu": "1420" }
+  }
+}
+EOF
+
+# Only the socket: dockerd (and containerd) start on the first "docker"
+# command instead of at every boot. The price is that containers with a
+# restart policy don't come back by themselves after a reboot, only once
+# something talks to the socket ("systemctl enable docker.service" on the
+# machine changes that).
+systemctl enable docker.socket
+
 # Antares SQL, MongoDB Compass, UltiMaker Cura and Android Studio only exist
 # as Flatpak (Android Studio isn't in the Fedora repos either).
 # Flatpaks are installed into /var/lib/flatpak, which is machine-local state
